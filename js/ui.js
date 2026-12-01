@@ -1,43 +1,40 @@
-// UI 도우미. 현재는 Stage 1 임시 T1/T2 나란히 보기만 있다 (Stage 2에서 viewer.js로 교체).
+// UI 도우미: 상태 메시지, 뷰어 도구 모음 바인딩
 
-export function showSamplePreview(sample, genMs) {
-  const host = document.getElementById('viewer');
-  host.className = 'preview';
-  host.innerHTML = `
-    <div class="preview-opts">
-      <label><input type="checkbox" id="opt-fp"> footprint 표시</label>
-      <label><input type="checkbox" id="opt-truth"> 정답 위치 표시</label>
-      <span class="muted">${sample.t1.width}×${sample.t1.height}px · 생성 ${Math.round(genMs)}ms · 임시 표시</span>
-    </div>
-    <div class="preview-grid">
-      <figure><figcaption>T1 (과거)</figcaption><canvas id="cv-t1"></canvas></figure>
-      <figure><figcaption>T2 (최근)</figcaption><canvas id="cv-t2"></canvas></figure>
-    </div>`;
-  const cv1 = host.querySelector('#cv-t1'), cv2 = host.querySelector('#cv-t2');
-  const optFp = host.querySelector('#opt-fp'), optTruth = host.querySelector('#opt-truth');
+const statusEl = () => document.getElementById('status');
 
-  function outline(ctx, ring, color) {
-    ctx.beginPath();
-    ring.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.closePath();
-    ctx.strokeStyle = color;
-    ctx.stroke();
+/** kind: info | ok | warn | error */
+export function setStatus(msg, kind = 'info') {
+  const el = statusEl();
+  el.textContent = msg;
+  el.dataset.kind = kind;
+  el.hidden = !msg;
+}
+
+/** 레이어 토글, 투명도, 전체 보기, 그리기 모드, 선택 삭제 버튼 연결 */
+export function bindToolbar(viewer) {
+  for (const input of document.querySelectorAll('[data-layer]')) {
+    viewer.setLayer(input.dataset.layer, input.checked);
+    input.addEventListener('change', () => viewer.setLayer(input.dataset.layer, input.checked));
   }
-  function draw() {
-    for (const [cv, img] of [[cv1, sample.t1], [cv2, sample.t2]]) {
-      cv.width = img.width; cv.height = img.height;
-      const ctx = cv.getContext('2d');
-      ctx.putImageData(img, 0, 0);
-      ctx.lineWidth = 3;
-      if (optFp.checked) {
-        for (const f of sample.footprints.features) outline(ctx, f.geometry.coordinates[0], '#e8e8e8');
-      }
-      if (optTruth.checked && cv === cv2) {
-        for (const t of sample.truth) outline(ctx, t.polygon, t.type === 'unregistered' ? '#ff2d2d' : '#ff9500');
-      }
-    }
-  }
-  optFp.addEventListener('change', draw);
-  optTruth.addEventListener('change', draw);
-  draw();
+  const opacity = document.getElementById('opacity');
+  opacity.addEventListener('input', () => viewer.setOpacity(opacity.value / 100));
+  document.getElementById('btn-fit').addEventListener('click', () => viewer.fit());
+
+  const drawBtn = document.getElementById('btn-draw');
+  drawBtn.addEventListener('click', () => {
+    const on = drawBtn.getAttribute('aria-pressed') !== 'true';
+    drawBtn.setAttribute('aria-pressed', String(on));
+    viewer.setDrawMode(on);
+    if (on) {
+      // footprint 레이어가 꺼져 있으면 그린 결과가 안 보이므로 켠다
+      const fp = document.querySelector('[data-layer="fp"]');
+      if (!fp.checked) { fp.checked = true; viewer.setLayer('fp', true); }
+      setStatus('그리기 모드: 드래그 = 사각형, 클릭 = 다각형 꼭짓점(더블클릭 또는 Enter로 완료, Esc로 취소). 이동은 두 손가락 또는 마우스 오른쪽 버튼 드래그.', 'info');
+    } else setStatus('', 'info');
+  });
+  document.getElementById('btn-del').addEventListener('click', () => viewer.deleteSelected());
+}
+
+export function setDeleteEnabled(on) {
+  document.getElementById('btn-del').disabled = !on;
 }

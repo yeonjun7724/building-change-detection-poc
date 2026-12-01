@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>불법 건축물 의심 후보 탐지 PoC</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -12,25 +13,49 @@
     <div class="controls">
       <label class="field">
         <span class="field-label">샘플</span>
-        <select id="sample-select" aria-label="샘플 선택">
-          <option>샘플 선택 (준비 중)</option>
-        </select>
+        <select id="sample-select" aria-label="샘플 선택"></select>
       </label>
-      <button type="button" id="btn-t1" class="btn" disabled>T1 업로드</button>
-      <button type="button" id="btn-t2" class="btn" disabled>T2 업로드</button>
-      <button type="button" id="btn-fp" class="btn" disabled>footprint 업로드</button>
+      <button type="button" id="btn-t1" class="btn">T1 업로드</button>
+      <button type="button" id="btn-t2" class="btn">T2 업로드</button>
+      <button type="button" id="btn-fp" class="btn">footprint 업로드</button>
+      <label class="field">
+        <span class="field-label">해상도(m/px)</span>
+        <input type="number" id="res-input" class="num" min="0.01" step="0.05" value="0.5" aria-label="해상도 (미터/픽셀)">
+      </label>
       <button type="button" id="btn-run" class="btn btn-primary" disabled>분석 실행</button>
     </div>
     <div class="progress" role="progressbar" aria-label="분석 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <div class="progress-bar" id="progress-bar"></div>
     </div>
+    <input type="file" id="file-t1" accept="image/png,image/jpeg" hidden>
+    <input type="file" id="file-t2" accept="image/png,image/jpeg" hidden>
+    <input type="file" id="file-fp" accept=".geojson,.json,application/geo+json,application/json" hidden>
   </header>
+
+  <div id="status" class="status" role="status" aria-live="polite" hidden></div>
 
   <main class="main">
     <section class="viewer" aria-label="영상 뷰어">
-      <div class="viewer-placeholder" id="viewer">
-        <p>영상 뷰어 영역</p>
-        <p class="muted">샘플을 선택하거나 영상을 업로드하세요.</p>
+      <div class="viewer-toolbar" role="toolbar" aria-label="뷰어 도구">
+        <fieldset class="layer-toggles">
+          <legend class="sr-only">레이어</legend>
+          <label><input type="checkbox" data-layer="t1" checked> T1</label>
+          <label><input type="checkbox" data-layer="t2" checked> T2</label>
+          <label><input type="checkbox" data-layer="fp" checked> footprint</label>
+          <label><input type="checkbox" data-layer="detect" checked> 탐지 결과</label>
+          <label><input type="checkbox" data-layer="mid"> 중간 결과</label>
+        </fieldset>
+        <label class="opacity-ctl">T2 투명도
+          <input type="range" id="opacity" min="0" max="100" value="100" aria-label="T2 투명도">
+        </label>
+        <button type="button" id="btn-fit" class="btn">전체 보기</button>
+        <button type="button" id="btn-draw" class="btn" aria-pressed="false">그리기</button>
+        <button type="button" id="btn-del" class="btn" disabled>선택 삭제</button>
+      </div>
+      <div class="stage" id="stage">
+        <div class="stage-empty">
+          <p>샘플을 선택하거나 영상을 업로드하세요.</p>
+        </div>
       </div>
     </section>
 
