@@ -32,7 +32,10 @@ export class Viewer {
     this.canvas.setAttribute('aria-label', '영상 뷰어. 휠로 확대·축소, 드래그로 이동');
     this.ctx = this.canvas.getContext('2d');
     this.handle = this._buildHandle();
-    stage.append(this.canvas, this.handle);
+    this.probe = document.createElement('span'); // CSS 토큰(light-dark 등)을 실제 색으로 해석하기 위한 탐침
+    this.probe.hidden = true;
+    stage.prepend(this.canvas);
+    stage.append(this.handle, this.probe);
 
     this.view = { scale: 1, tx: 0, ty: 0 };
     this.cw = 1; this.ch = 1; this.dpr = 1;
@@ -99,6 +102,8 @@ export class Viewer {
     this.view = { scale: s, tx: this.cw / 2 - x * s, ty: this.ch / 2 - y * s };
     this._invalidate();
   }
+  zoomBy(factor) { this._zoomAt(this.cw / 2, this.ch / 2, factor); }
+  refresh() { this._invalidate(); }
   deleteSelected() {
     if (!this.selectedId || !this.footprints) return;
     this.footprints = removeFeature(this.footprints, this.selectedId);
@@ -124,7 +129,10 @@ export class Viewer {
     h.setAttribute('role', 'slider');
     h.setAttribute('aria-label', 'T1/T2 비교 슬라이더');
     h.setAttribute('aria-valuemin', '0'); h.setAttribute('aria-valuemax', '100'); h.setAttribute('aria-valuenow', '50');
-    h.innerHTML = '<span class="swipe-line"></span><span class="swipe-knob" aria-hidden="true">⇆</span>';
+    h.innerHTML = '<span class="swipe-line"></span>'
+      + '<span class="swipe-tag l" aria-hidden="true">T1<b>과거</b></span>'
+      + '<span class="swipe-tag r" aria-hidden="true">T2<b>최근</b></span>'
+      + '<span class="swipe-knob" aria-hidden="true"><svg class="i"><use href="#i-lr"/></svg></span>';
     const setFromEvent = (e) => {
       const r = this.canvas.getBoundingClientRect();
       this.setSplit((e.clientX - r.left) / r.width);
@@ -183,6 +191,7 @@ export class Viewer {
     c.addEventListener('pointerup', (e) => this._onUp(e, false));
     c.addEventListener('pointercancel', (e) => this._onUp(e, true));
     c.addEventListener('keydown', (e) => this._onKey(e));
+    c.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.opts.onCursor && this.opts.onCursor(null); });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this._invalidate());
   }
 
@@ -209,6 +218,7 @@ export class Viewer {
 
   _onMove(e) {
     const p = this._pos(e);
+    if (e.pointerType === 'mouse' && this.opts.onCursor && this.imgW) this.opts.onCursor(screenToImage(this.view, p.x, p.y));
     const rec = this.pointers.get(e.pointerId);
     if (!rec) {
       if (this.polyPts) { this.cursor = screenToImage(this.view, p.x, p.y); this._invalidate(); }
@@ -317,6 +327,13 @@ export class Viewer {
     this._raf = requestAnimationFrame(() => this.render());
   }
 
+  /** CSS 토큰(var(--x))을 실제 rgb 색 문자열로 해석 */
+  _cssColor(name, fallback) {
+    this.probe.style.color = '';
+    this.probe.style.color = `var(${name})`;
+    return getComputedStyle(this.probe).color || fallback;
+  }
+
   render() {
     this._raf = 0;
     const ctx = this.ctx, dpr = this.dpr, v = this.view;
@@ -326,6 +343,14 @@ export class Viewer {
     ctx.imageSmoothingEnabled = v.scale < 2;
     const imgT = () => ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.tx, dpr * v.ty);
     const both = !!(this.t1 && this.t2 && this.layers.t1 && this.layers.t2);
+
+    // 영상이 떠 있는 느낌의 그림자
+    ctx.save();
+    imgT();
+    ctx.shadowColor = 'rgba(0,0,0,0.30)'; ctx.shadowBlur = 28 * dpr; ctx.shadowOffsetY = 6 * dpr;
+    ctx.fillStyle = this._cssColor('--surface', '#fff');
+    ctx.fillRect(0, 0, this.imgW, this.imgH);
+    ctx.restore();
 
     if (this.layers.t1 && this.t1) { imgT(); ctx.drawImage(this.t1, 0, 0); }
     if (this.layers.t2 && this.t2) {
@@ -342,39 +367,61 @@ export class Viewer {
       if (this.layers[name] && this.overlays[name]) { ctx.save(); imgT(); this.overlays[name](ctx, v); ctx.restore(); }
     }
 
+    // 벡터 레이어 (화면 좌표)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(document.documentElement);
-    const colFp = css.getPropertyValue('--footprint').trim() || '#a39e98';
-    const colSel = css.getPropertyValue('--accent').trim() || '#0075de';
-    const path = (ring) => {
+    ctx.lineJoin = 'round';
+    const colFp = this._cssColor('--footprint', '#d4d0ca');
+    const colSel = this._cssColor('--accent', '#0075de');
+    const HALO = 'rgba(0,0,0,0.5)';
+    const toS = ([x, y]) => imageToScreen(v, x, y);
+    const trace = (ring) => {
       ctx.beginPath();
-      ring.forEach(([x, y], i) => { const [sx, sy] = imageToScreen(v, x, y); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
+      ring.forEach((pt, i) => { const [sx, sy] = toS(pt); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
       ctx.closePath();
     };
+    const strokeWithHalo = (color, w) => {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = HALO; ctx.lineWidth = w + 1.8; ctx.stroke();
+      ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
+    };
+
     if (this.layers.fp && this.footprints) {
-      ctx.lineWidth = 1.5; ctx.strokeStyle = colFp;
       for (const f of this.footprints.features) {
         if (f.id === this.selectedId) continue;
-        for (const ring of featureRings(f)) { path(ring); ctx.stroke(); }
+        for (const ring of featureRings(f)) { trace(ring); strokeWithHalo(colFp, 1.2); }
       }
       const sel = this.footprints.features.find((f) => f.id === this.selectedId);
       if (sel) {
-        ctx.lineWidth = 3; ctx.strokeStyle = colSel; ctx.fillStyle = colSel;
         ctx.beginPath();
-        for (const ring of featureRings(sel)) ring.forEach(([x, y], i) => { const [sx, sy] = imageToScreen(v, x, y); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
-        ctx.globalAlpha = 0.18; ctx.fill('evenodd'); ctx.globalAlpha = 1; ctx.stroke();
+        for (const ring of featureRings(sel)) ring.forEach((pt, i) => { const [sx, sy] = toS(pt); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
+        ctx.fillStyle = colSel; ctx.globalAlpha = 0.2; ctx.fill('evenodd'); ctx.globalAlpha = 1;
+        for (const ring of featureRings(sel)) { trace(ring); strokeWithHalo(colSel, 2.4); }
+        // 꼭짓점 핸들
+        for (const ring of featureRings(sel)) {
+          for (let k = 0; k < ring.length - 1; k++) {
+            const [sx, sy] = toS(ring[k]);
+            ctx.fillStyle = '#fff'; ctx.strokeStyle = colSel; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.rect(sx - 3.5, sy - 3.5, 7, 7); ctx.fill(); ctx.stroke();
+          }
+        }
       }
     }
-    ctx.lineWidth = 2; ctx.strokeStyle = colSel; ctx.setLineDash([6, 4]);
-    if (this.rectDraft) { path(rectToRing(...this.rectDraft.a, ...this.rectDraft.b)); ctx.stroke(); }
+
+    // 그리는 중인 도형
+    const dash = () => { ctx.setLineDash([7, 5]); ctx.strokeStyle = HALO; ctx.lineWidth = 4.5; ctx.stroke(); ctx.strokeStyle = colSel; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]); };
+    if (this.rectDraft) { trace(rectToRing(...this.rectDraft.a, ...this.rectDraft.b)); ctx.fillStyle = colSel; ctx.globalAlpha = 0.12; ctx.fill(); ctx.globalAlpha = 1; dash(); }
     if (this.polyPts) {
-      ctx.beginPath();
       const pts = this.cursor ? [...this.polyPts, this.cursor] : this.polyPts;
-      pts.forEach(([x, y], i) => { const [sx, sy] = imageToScreen(v, x, y); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
-      ctx.stroke();
-      ctx.setLineDash([]); ctx.fillStyle = colSel;
-      for (const [x, y] of this.polyPts) { const [sx, sy] = imageToScreen(v, x, y); ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill(); }
+      ctx.beginPath();
+      pts.forEach((pt, i) => { const [sx, sy] = toS(pt); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
+      dash();
+      for (const pt of this.polyPts) {
+        const [sx, sy] = toS(pt);
+        ctx.fillStyle = '#fff'; ctx.strokeStyle = colSel; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(sx, sy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
     }
     ctx.setLineDash([]);
+    this.opts.onView && this.opts.onView(this.view);
   }
 }

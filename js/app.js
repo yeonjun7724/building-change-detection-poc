@@ -3,7 +3,7 @@ import { generateSample, PRESET_SEEDS } from './synth.js';
 import './pipeline.js';
 import { emptyFootprints, parseFootprintGeoJSON, loadImageFile, RegistryError } from './registry.js';
 import './score.js';
-import { bindToolbar, setStatus, setDeleteEnabled } from './ui.js';
+import { bindToolbar, setStatus, setDeleteEnabled, setScale, onView, onCursor } from './ui.js';
 import './export.js';
 
 const DEFAULT_SEED = 42;
@@ -16,6 +16,7 @@ const viewer = new Viewer($('stage'), {
   onFootprintsChange: (fc) => { state.footprints = fc; refresh(); },
   onSelect: (id) => setDeleteEnabled(id != null),
   onHint: (msg) => setStatus(msg, 'info'),
+  onView, onCursor,
 });
 bindToolbar(viewer);
 
@@ -101,6 +102,7 @@ resInput.addEventListener('change', () => {
     return;
   }
   state.mPerPx = v;
+  setScale(v);
   refresh();
 });
 
@@ -108,6 +110,7 @@ runBtn.addEventListener('click', () => {
   setStatus('분석 기능은 다음 단계(Stage 3)에서 구현됩니다.', 'info');
 });
 
+setScale(state.mPerPx);
 select.value = String(DEFAULT_SEED);
 loadSample(DEFAULT_SEED);
 console.log('ready');
