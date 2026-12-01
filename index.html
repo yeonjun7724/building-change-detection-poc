@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>불법 건축물 의심 후보 탐지 PoC</title>
+  <script>
+    // 터치 기기의 좁은 화면이면 모바일 전용 페이지(/m/)로 이동. ?desktop 을 붙이면 이동하지 않는다.
+    if (matchMedia('(pointer: coarse) and (max-width: 600px)').matches && !/[?&]desktop/.test(location.search)) location.replace('m/');
+  </script>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
 </head>

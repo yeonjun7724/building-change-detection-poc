@@ -21,6 +21,10 @@ npx serve -p 8000
 
 브라우저에서 http://localhost:8000 을 엽니다.
 
+## 모바일 버전
+
+`/m/`에 모바일 전용 페이지가 있습니다 (전체 화면 뷰어, 하단 탭바와 바텀시트). 분석·뷰어 로직은 데스크톱과 같은 `js/app.js`를 공유합니다. 터치 기기의 좁은 화면(600px 이하)에서 `/`로 접속하면 자동으로 `/m/`으로 이동하며, `/?desktop=1`로 데스크톱 화면을 볼 수 있습니다.
+
 ## 구조
 
 `index.html`, `styles.css`, `js/` 아래 모듈 (app, viewer, synth, pipeline, worker, registry, score, ui, export). 자세한 규칙은 [CLAUDE.md](CLAUDE.md) 참고.
